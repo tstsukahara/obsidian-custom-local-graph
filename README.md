@@ -1,5 +1,7 @@
 # Custom Local Graph
 
+![Custom Local Graph demo: sync global settings, then open a local graph from the global graph](images/custom-local-graph-sync-flow.gif)
+
 **English** · Save local graph settings across tabs, open custom local graphs from notes, and sync shared settings from the global graph on demand.
 
 ## Features
