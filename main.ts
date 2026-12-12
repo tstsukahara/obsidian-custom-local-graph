@@ -69,6 +69,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	private readonly nativeMenuEvents = new WeakSet<MouseEvent>();
 	private reconcileTask?: Promise<void>;
 	private reconcileRequested = false;
+	private lastNativeGraphFileMenuAt = 0;
 	private saveTimer?: number;
 	private saveQueue: Promise<void> = Promise.resolve();
 	private unloading = false;
@@ -97,6 +98,9 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("file-menu", (menu, file, source, leaf) => {
 			if (!(file instanceof TFile) || file.extension !== "md") return;
 			const viewType = leaf?.view.getViewType();
+			if (source === GLOBAL_GRAPH_VIEW || source === LOCAL_GRAPH_VIEW || viewType === GLOBAL_GRAPH_VIEW || viewType === LOCAL_GRAPH_VIEW) {
+				this.lastNativeGraphFileMenuAt = Date.now();
+			}
 			if (source !== "tab-header" && source !== GLOBAL_GRAPH_VIEW && source !== LOCAL_GRAPH_VIEW && viewType !== GLOBAL_GRAPH_VIEW && viewType !== LOCAL_GRAPH_VIEW) return;
 			this.addOpenLocalGraphItem(menu, file);
 		}));
@@ -210,13 +214,13 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		if (!isGraphCanvas) return;
 
 		window.setTimeout(() => {
-			if (this.unloading || this.nativeMenuEvents.has(event)) return;
+			if (this.unloading || this.nativeMenuEvents.has(event) || Date.now() - this.lastNativeGraphFileMenuAt < 500) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			const menu = new Menu();
 			this.addOpenLocalGraphItem(menu);
 			menu.showAtMouseEvent(event);
-		}, 0);
+		}, 50);
 	}
 
 	private getFileForTabHeader(header: HTMLElement): TFile | null {
