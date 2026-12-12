@@ -66,10 +66,8 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	private readonly applyingOptions = new WeakSet<View>();
 	private readonly optionHooks = new Map<LocalGraphView, () => void>();
 	private readonly augmentedMenus = new WeakSet<Menu>();
-	private readonly nativeMenuEvents = new WeakSet<MouseEvent>();
 	private reconcileTask?: Promise<void>;
 	private reconcileRequested = false;
-	private lastNativeGraphFileMenuAt = 0;
 	private saveTimer?: number;
 	private saveQueue: Promise<void> = Promise.resolve();
 	private unloading = false;
@@ -98,14 +96,10 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("file-menu", (menu, file, source, leaf) => {
 			if (!(file instanceof TFile) || file.extension !== "md") return;
 			const viewType = leaf?.view.getViewType();
-			if (source === GLOBAL_GRAPH_VIEW || source === LOCAL_GRAPH_VIEW || viewType === GLOBAL_GRAPH_VIEW || viewType === LOCAL_GRAPH_VIEW) {
-				this.lastNativeGraphFileMenuAt = Date.now();
-			}
 			if (source !== "tab-header" && source !== GLOBAL_GRAPH_VIEW && source !== LOCAL_GRAPH_VIEW && viewType !== GLOBAL_GRAPH_VIEW && viewType !== LOCAL_GRAPH_VIEW) return;
 			this.addOpenLocalGraphItem(menu, file);
 		}));
 		this.patchTabContextMenu();
-		this.registerDomEvent(document, "contextmenu", (event) => this.openGraphCanvasMenu(event), true);
 
 		for (const event of ["input", "change", "click"] as const) {
 			this.registerDomEvent(document, event, (e) => this.onGraphControlChange(e));
@@ -184,7 +178,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		const original = Menu.prototype.showAtMouseEvent;
 		const plugin = this;
 		const wrapped: Menu["showAtMouseEvent"] = function (event, ...args) {
-			plugin.nativeMenuEvents.add(event);
 			const target = event.target;
 			if (!plugin.unloading && event.type === "contextmenu" && target instanceof Element) {
 				const header = (target as Element).closest<HTMLElement>(".workspace-tab-header");
@@ -201,26 +194,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		this.register(() => {
 			if (Menu.prototype.showAtMouseEvent === wrapped) Menu.prototype.showAtMouseEvent = original;
 		});
-	}
-
-	private openGraphCanvasMenu(event: MouseEvent): void {
-		const target = event.target;
-		if (!(target instanceof Element) || !target.closest("canvas")) return;
-		const canvas = target.closest("canvas");
-		const isGraphCanvas = canvas && this.app.workspace
-			.getLeavesOfType(GLOBAL_GRAPH_VIEW)
-			.concat(this.app.workspace.getLeavesOfType(LOCAL_GRAPH_VIEW))
-			.some((leaf) => leaf.view.containerEl.contains(canvas));
-		if (!isGraphCanvas) return;
-
-		window.setTimeout(() => {
-			if (this.unloading || this.nativeMenuEvents.has(event) || Date.now() - this.lastNativeGraphFileMenuAt < 500) return;
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			const menu = new Menu();
-			this.addOpenLocalGraphItem(menu);
-			menu.showAtMouseEvent(event);
-		}, 50);
 	}
 
 	private getFileForTabHeader(header: HTMLElement): TFile | null {
