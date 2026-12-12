@@ -2,7 +2,7 @@
 	"id": "custom-local-graph",
 	"name": "Custom Local Graph",
 	"version": "0.1.0",
-	"minAppVersion": "1.7.5",
+	"minAppVersion": "1.15.1",
 	"description": "ローカルグラフの設定をノートごとに保存し、タグのグローバルグラフを開きます。",
 	"author": "Tsuyoshi Tsukahara",
 	"isDesktopOnly": false
