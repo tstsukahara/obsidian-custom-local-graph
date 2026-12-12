@@ -47,6 +47,7 @@ const DEFAULT_DATA: PluginData = {
 export default class CustomLocalGraphPlugin extends Plugin {
 	private data: PluginData = DEFAULT_DATA;
 	private seenLocalLeaves = new WeakSet<WorkspaceLeaf>();
+	private hookedLocalLeaves = new WeakSet<WorkspaceLeaf>();
 	private saveTimer: number | null = null;
 	private saveQueue: Promise<void> = Promise.resolve();
 	private unloading = false;
@@ -114,6 +115,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 			state: { file: file.path, options },
 			active: true,
 		});
+		this.hookLocalGraphOptions(leaf);
 		this.seenLocalLeaves.add(leaf);
 	}
 
@@ -255,7 +257,9 @@ export default class CustomLocalGraphPlugin extends Plugin {
 
 	private getAllLeaves(): WorkspaceLeaf[] {
 		const leaves: WorkspaceLeaf[] = [];
-		this.app.workspace.iterateAllLeaves((leaf) => leaves.push(leaf));
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			leaves.push(leaf);
+		});
 		return leaves;
 	}
 
@@ -290,15 +294,18 @@ export default class CustomLocalGraphPlugin extends Plugin {
 
 	private async applySavedSettingsToNewLocalGraphs(): Promise<void> {
 		for (const leaf of this.getAllLeaves()) {
-			if (leaf.view.getViewType() !== LOCAL_GRAPH_VIEW || this.seenLocalLeaves.has(leaf)) continue;
+			if (leaf.view.getViewType() !== LOCAL_GRAPH_VIEW) continue;
+			this.hookLocalGraphOptions(leaf);
+			if (this.seenLocalLeaves.has(leaf)) continue;
 			this.seenLocalLeaves.add(leaf);
 			const state = this.getViewState(leaf);
 			const rootPath = this.getRootPath(state);
 			if (!rootPath) continue;
 			const saved = this.data.localGraphOptionsByFile[rootPath];
-			if (!saved) continue;
-			const options = { ...this.cloneOptions(state.options ?? {}), ...this.cloneOptions(saved) };
-			await this.setViewState(leaf, { ...state, file: rootPath, options });
+			if (saved) {
+				const options = { ...this.cloneOptions(state.options ?? {}), ...this.cloneOptions(saved) };
+				await this.setViewState(leaf, { ...state, file: rootPath, options });
+			}
 		}
 	}
 
@@ -309,6 +316,29 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		if (!rootPath || !state.options || typeof state.options !== "object") return;
 		this.data.localGraphOptionsByFile[rootPath] = this.cloneOptions(state.options);
 		await this.persistData();
+	}
+
+	private hookLocalGraphOptions(leaf: WorkspaceLeaf): void {
+		if (this.hookedLocalLeaves.has(leaf) || leaf.view.getViewType() !== LOCAL_GRAPH_VIEW) return;
+		const view = leaf.view as typeof leaf.view & {
+			onOptionsChange?: (...args: unknown[]) => void;
+		};
+		if (typeof view.onOptionsChange !== "function") return;
+
+		const original = view.onOptionsChange;
+		view.onOptionsChange = (...args: unknown[]) => {
+			original.apply(view, args);
+			this.scheduleSaveLocalGraphOptions(leaf);
+		};
+		this.hookedLocalLeaves.add(leaf);
+	}
+
+	private scheduleSaveLocalGraphOptions(leaf: WorkspaceLeaf): void {
+		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		this.saveTimer = window.setTimeout(() => {
+			this.saveTimer = null;
+			void this.saveLocalGraphOptions(leaf);
+		}, 200);
 	}
 
 	private getViewState(leaf: WorkspaceLeaf): Record<string, any> {
