@@ -222,7 +222,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		if (!isGraphCanvas) return;
 
 		window.setTimeout(() => {
-			if (this.unloading || this.nativeMenuEvents.has(event)) return;
+			if (this.unloading || this.nativeMenuEvents.has(event) || Date.now() - this.lastNativeGraphMenuAt < 500) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			const menu = new Menu();
