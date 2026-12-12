@@ -36,7 +36,17 @@ const GLOBAL_SYNC_KEYS = [
 
 type GraphOptions = Record<string, unknown>;
 type GraphState = Record<string, unknown> & { options?: GraphOptions };
-type LocalGraphView = View & { onOptionsChange?: (...args: unknown[]) => unknown };
+type GraphNodeColor = { a: number; rgb: number };
+type GraphNode = { id: string; color: GraphNodeColor | null };
+type LocalGraphRenderer = {
+	nodes?: GraphNode[];
+	changed?: () => void;
+	setData?: (...args: unknown[]) => unknown;
+};
+type LocalGraphView = View & {
+	onOptionsChange?: (...args: unknown[]) => unknown;
+	renderer?: LocalGraphRenderer;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
@@ -52,6 +62,47 @@ function sharedLocalOptions(options: GraphOptions = {}): GraphOptions {
 	));
 }
 
+function graphGroupMatchesFile(query: string, file: TFile, app: App): boolean {
+	const clauses = query.split(/\s+OR\s+/i);
+	return clauses.some((clause) => clause.split(/\s+AND\s+/i).every((rawTerm) => {
+		const term = rawTerm.trim();
+		if (!term) return true;
+		const negate = term.startsWith("-");
+		const expression = negate ? term.slice(1).trim() : term;
+		const separator = expression.indexOf(":");
+		const type = separator < 0 ? "" : expression.slice(0, separator).toLowerCase();
+		const value = (separator < 0 ? expression : expression.slice(separator + 1)).trim().replace(/^['\"]|['\"]$/g, "");
+		let matches = false;
+
+		if (type === "path" || type === "file") {
+			const target = type === "file" ? file.basename : file.path;
+			const regex = value.match(/^\/(.*)\/([a-z]*)$/i);
+			if (regex) {
+				try {
+					matches = new RegExp(regex[1], regex[2]).test(target);
+				} catch {
+					matches = false;
+				}
+			} else {
+				matches = target.toLocaleLowerCase().includes(value.toLocaleLowerCase());
+			}
+		} else if (type === "tag") {
+			const tags = app.metadataCache.getFileCache(file)?.tags?.map((tag) => tag.tag) ?? [];
+			matches = tags.some((tag) => tag.toLocaleLowerCase() === value.toLocaleLowerCase());
+		} else if (!type) {
+			matches = `${file.path} ${file.basename}`.toLocaleLowerCase().includes(value.toLocaleLowerCase());
+		}
+
+		return negate ? !matches : matches;
+	}));
+}
+
+function graphGroupColor(value: unknown): GraphNodeColor | undefined {
+	if (!isRecord(value) || typeof value.rgb !== "number") return undefined;
+	const alpha = typeof value.a === "number" ? Math.max(0, Math.min(1, value.a)) : 1;
+	return { rgb: value.rgb, a: alpha };
+}
+
 function changedKeys(previous: GraphOptions, next: GraphOptions): string[] {
 	return [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(
 		(key) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]),
@@ -65,6 +116,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	private readonly appliedOptions = new WeakMap<View, GraphOptions>();
 	private readonly applyingOptions = new WeakSet<View>();
 	private readonly optionHooks = new Map<LocalGraphView, () => void>();
+	private readonly rendererHooks = new Map<LocalGraphRenderer, () => void>();
 	private readonly augmentedMenus = new WeakSet<Menu>();
 	private reconcileTask?: Promise<void>;
 	private reconcileRequested = false;
@@ -116,6 +168,8 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		}
 		for (const restore of this.optionHooks.values()) restore();
 		this.optionHooks.clear();
+		for (const restore of this.rendererHooks.values()) restore();
+		this.rendererHooks.clear();
 	}
 
 	async openLocalGraph(file: TFile): Promise<void> {
@@ -274,6 +328,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 					while (this.reconcileRequested && !this.unloading) {
 						this.reconcileRequested = false;
 						await this.applyLocalOptions();
+						await this.applyFocusedNodeColors();
 					}
 				} finally {
 					this.reconcileTask = undefined;
@@ -290,6 +345,14 @@ export default class CustomLocalGraphPlugin extends Plugin {
 			if (liveViews.has(view)) continue;
 			restore();
 			this.optionHooks.delete(view);
+		}
+		const liveRenderers = new Set(
+			leaves.map((leaf) => (leaf.view as LocalGraphView).renderer).filter(isRecord) as LocalGraphRenderer[],
+		);
+		for (const [renderer, restore] of this.rendererHooks) {
+			if (liveRenderers.has(renderer)) continue;
+			restore();
+			this.rendererHooks.delete(renderer);
 		}
 
 		for (const leaf of leaves) {
@@ -322,6 +385,60 @@ export default class CustomLocalGraphPlugin extends Plugin {
 				this.applyingOptions.delete(view);
 			}
 		}
+	}
+
+	private async applyFocusedNodeColors(): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType(LOCAL_GRAPH_VIEW)) {
+			const view = leaf.view as LocalGraphView;
+			this.hookRendererData(view);
+			const state = this.getGraphState(view);
+			const path = state.file ?? state.options?.file;
+			const file = typeof path === "string" ? this.app.vault.getAbstractFileByPath(path) : null;
+			if (!(file instanceof TFile)) continue;
+
+			// The graph worker can finish after setViewState resolves. Give it a
+			// short window to publish the root node before applying its color.
+			let renderer = view.renderer;
+			let rootNode = renderer?.nodes?.find((node) => node.id === file.path);
+			for (let attempt = 0; !rootNode && attempt < 20; attempt++) {
+				await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+				const latestView = leaf.view as LocalGraphView;
+				renderer = latestView.renderer;
+				this.hookRendererData(latestView);
+				rootNode = renderer?.nodes?.find((node) => node.id === file.path);
+			}
+			if (!renderer?.changed) continue;
+			if (!rootNode) continue;
+
+			const groups = Array.isArray(state.options?.colorGroups) ? state.options.colorGroups : [];
+			const matchingGroup = groups.find((group) =>
+				isRecord(group) && typeof group.query === "string" && graphGroupMatchesFile(group.query, file, this.app),
+			);
+			const color = isRecord(matchingGroup) ? graphGroupColor(matchingGroup.color) : undefined;
+			const nextColor = color ?? null;
+			if (JSON.stringify(rootNode.color) === JSON.stringify(nextColor)) continue;
+
+			// Obsidian 1.15.1 does not apply color groups to the local graph's
+			// focused node. Apply the matching group color to its renderer node.
+			rootNode.color = nextColor;
+			renderer.changed();
+		}
+	}
+
+	private hookRendererData(view: LocalGraphView): void {
+		const renderer = view.renderer;
+		const original = renderer?.setData;
+		if (!renderer || typeof original !== "function" || this.rendererHooks.has(renderer)) return;
+		const plugin = this;
+		const wrapped = function (this: LocalGraphRenderer, ...args: unknown[]): unknown {
+			const result = original.apply(this, args);
+			queueMicrotask(() => void plugin.applyFocusedNodeColors());
+			return result;
+		};
+		renderer.setData = wrapped;
+		this.rendererHooks.set(renderer, () => {
+			if (renderer.setData === wrapped) renderer.setData = original;
+		});
 	}
 
 	private getGraphState(view: View): GraphState {
