@@ -66,8 +66,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	private readonly applyingOptions = new WeakSet<View>();
 	private readonly optionHooks = new Map<LocalGraphView, () => void>();
 	private readonly augmentedMenus = new WeakSet<Menu>();
-	private readonly nativeMenuEvents = new WeakSet<MouseEvent>();
-	private lastNativeGraphMenuAt = 0;
 	private reconcileTask?: Promise<void>;
 	private reconcileRequested = false;
 	private saveTimer?: number;
@@ -102,8 +100,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 			this.addOpenLocalGraphItem(menu, file);
 		}));
 		this.patchTabContextMenu();
-		this.registerDomEvent(document, "contextmenu", (event) => this.openGraphCanvasMenu(event));
-		this.registerDomEvent(document, "pointerdown", (event) => this.openGraphCanvasMenuOnRightClick(event as PointerEvent), true);
 
 		for (const event of ["input", "change", "click"] as const) {
 			this.registerDomEvent(document, event, (e) => this.onGraphControlChange(e));
@@ -182,7 +178,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		const original = Menu.prototype.showAtMouseEvent;
 		const plugin = this;
 		const wrapped: Menu["showAtMouseEvent"] = function (event, ...args) {
-			plugin.nativeMenuEvents.add(event);
 			const target = event.target;
 			if (!plugin.unloading && event.type === "contextmenu" && target instanceof Element) {
 				const header = (target as Element).closest<HTMLElement>(".workspace-tab-header");
@@ -191,16 +186,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 				} else if (header?.dataset.type === "markdown") {
 					const file = plugin.getFileForTabHeader(header);
 					if (file) plugin.addOpenLocalGraphItem(this, file);
-				} else if (target.closest("canvas")) {
-					const canvas = target.closest("canvas");
-					const isGraphCanvas = canvas && plugin.app.workspace
-						.getLeavesOfType(GLOBAL_GRAPH_VIEW)
-						.concat(plugin.app.workspace.getLeavesOfType(LOCAL_GRAPH_VIEW))
-						.some((leaf) => leaf.view.containerEl.contains(canvas));
-					if (isGraphCanvas) {
-						plugin.lastNativeGraphMenuAt = Date.now();
-						plugin.addOpenLocalGraphItem(this);
-					}
 				}
 			}
 			return original.call(this, event, ...args);
@@ -209,43 +194,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		this.register(() => {
 			if (Menu.prototype.showAtMouseEvent === wrapped) Menu.prototype.showAtMouseEvent = original;
 		});
-	}
-
-	private openGraphCanvasMenu(event: MouseEvent): void {
-		const target = event.target;
-		if (!(target instanceof Element) || !target.closest("canvas")) return;
-		const canvas = target.closest("canvas");
-		const isGraphCanvas = canvas && this.app.workspace
-			.getLeavesOfType(GLOBAL_GRAPH_VIEW)
-			.concat(this.app.workspace.getLeavesOfType(LOCAL_GRAPH_VIEW))
-			.some((leaf) => leaf.view.containerEl.contains(canvas));
-		if (!isGraphCanvas) return;
-
-		window.setTimeout(() => {
-			if (this.unloading || this.nativeMenuEvents.has(event) || Date.now() - this.lastNativeGraphMenuAt < 500) return;
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			const menu = new Menu();
-			this.addOpenLocalGraphItem(menu);
-			menu.showAtMouseEvent(event);
-		}, 0);
-	}
-
-	private openGraphCanvasMenuOnRightClick(event: PointerEvent): void {
-		if (event.button !== 2 || !(event.target instanceof Element) || !event.target.closest("canvas")) return;
-		const canvas = event.target.closest("canvas");
-		const isGraphCanvas = canvas && this.app.workspace
-			.getLeavesOfType(GLOBAL_GRAPH_VIEW)
-			.concat(this.app.workspace.getLeavesOfType(LOCAL_GRAPH_VIEW))
-			.some((leaf) => leaf.view.containerEl.contains(canvas));
-		if (!isGraphCanvas) return;
-
-		window.setTimeout(() => {
-			if (this.unloading || Date.now() - this.lastNativeGraphMenuAt < 500) return;
-			const menu = new Menu();
-			this.addOpenLocalGraphItem(menu);
-			menu.showAtMouseEvent(event);
-		}, 0);
 	}
 
 	private getFileForTabHeader(header: HTMLElement): TFile | null {
