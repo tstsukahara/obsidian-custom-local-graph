@@ -1,6 +1,5 @@
 import {
 	App,
-	EventRef,
 	MarkdownView,
 	Menu,
 	Notice,
@@ -9,7 +8,6 @@ import {
 	Setting,
 	TFile,
 	WorkspaceLeaf,
-	setIcon,
 } from "obsidian";
 
 const LOCAL_GRAPH_VIEW = "localgraph";
@@ -51,7 +49,8 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	private saveTimer: number | null = null;
 	private saveQueue: Promise<void> = Promise.resolve();
 	private unloading = false;
-	private lastNativeTabMenuAt = 0;
+	private originalShowAtMouseEvent?: Menu["showAtMouseEvent"];
+	private wrappedShowAtMouseEvent?: Menu["showAtMouseEvent"];
 
 	async onload(): Promise<void> {
 		this.data = this.normalizeData(await this.loadData());
@@ -84,12 +83,11 @@ export default class CustomLocalGraphPlugin extends Plugin {
 			this.app.workspace.on("file-menu", (menu, file, source, leaf) => {
 				if (!(file instanceof TFile) || file.extension !== "md") return;
 				const viewType = leaf?.view.getViewType();
-				if (viewType !== GLOBAL_GRAPH_VIEW && source !== GLOBAL_GRAPH_VIEW) return;
+				if (viewType !== GLOBAL_GRAPH_VIEW && source !== GLOBAL_GRAPH_VIEW && source !== "tab-header") return;
 				this.addOpenLocalGraphItem(menu, file);
 			}),
 		);
-
-		this.registerTabContextMenuEvent();
+		this.patchTabContextMenu();
 		this.registerDomEvent(document, "input", (event) => this.onGraphControlChange(event));
 		this.registerDomEvent(document, "change", (event) => this.onGraphControlChange(event));
 		this.registerDomEvent(document, "click", (event) => this.onGraphControlChange(event));
@@ -105,18 +103,23 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	onunload(): void {
 		this.unloading = true;
 		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		if (this.originalShowAtMouseEvent && Menu.prototype.showAtMouseEvent === this.wrappedShowAtMouseEvent) {
+			Menu.prototype.showAtMouseEvent = this.originalShowAtMouseEvent;
+		}
 	}
 
 	async openLocalGraph(file: TFile): Promise<void> {
 		const options = this.cloneOptions(this.data.localGraphOptionsByFile[file.path] ?? {});
 		const leaf = this.app.workspace.getLeaf("tab");
+		// Mark this leaf before setViewState triggers layout-change; otherwise the
+		// restoration handler can race and apply state to the same view twice.
+		this.seenLocalLeaves.add(leaf);
 		await leaf.setViewState({
 			type: LOCAL_GRAPH_VIEW,
 			state: { file: file.path, options },
 			active: true,
 		});
 		this.hookLocalGraphOptions(leaf);
-		this.seenLocalLeaves.add(leaf);
 	}
 
 	async openTagGlobalGraph(): Promise<void> {
@@ -180,81 +183,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		return { localGraphOptionsByFile: cleanMap };
 	}
 
-	private registerTabContextMenuEvent(): void {
-		// This internal event is available in some Obsidian versions. A DOM fallback below
-		// keeps the action available when the event is absent or does not fire.
-		const workspace = this.app.workspace as unknown as {
-			on?: (name: string, callback: (menu: Menu, leaf: WorkspaceLeaf) => void) => EventRef;
-		};
-		if (workspace.on) {
-			this.registerEvent(
-				workspace.on("tab-context-menu", (menu, leaf) => {
-					const file = this.getMarkdownFileForLeaf(leaf);
-					if (file) {
-						this.lastNativeTabMenuAt = Date.now();
-						this.addOpenLocalGraphItem(menu, file);
-					}
-				}),
-			);
-		}
-
-		this.registerDomEvent(
-			document,
-			"contextmenu",
-			(event) => this.onTabHeaderContextMenu(event),
-			true,
-		);
-	}
-
-	private onTabHeaderContextMenu(event: MouseEvent): void {
-		const target = event.target;
-		if (!(target instanceof Element)) return;
-		const header = target.closest<HTMLElement>(".workspace-tab-header");
-		if (!header) return;
-		const leaf = this.findLeafForTabHeader(header);
-		const file = leaf ? this.getMarkdownFileForLeaf(leaf) : null;
-		if (!file) return;
-
-		window.setTimeout(() => {
-			if (this.unloading || Date.now() - this.lastNativeTabMenuAt < 500) return;
-			const menus = Array.from(document.querySelectorAll<HTMLElement>(".menu"));
-			const menu = menus.reverse().find((candidate) => candidate.getBoundingClientRect().width > 0);
-			if (!menu || menu.querySelector("[data-custom-local-graph-item='true']")) return;
-
-			const item = menu.createDiv({
-				cls: "menu-item",
-				attr: { "data-custom-local-graph-item": "true" },
-			});
-			setIcon(item.createDiv({ cls: "menu-item-icon" }), "git-branch");
-			item.createDiv({ cls: "menu-item-title", text: "ローカルグラフを新しいタブで開く" });
-			item.addEventListener("click", (clickEvent) => {
-				clickEvent.preventDefault();
-				clickEvent.stopPropagation();
-				void this.openLocalGraph(file);
-				menu.remove();
-			});
-		}, 0);
-	}
-
-	private findLeafForTabHeader(header: HTMLElement): WorkspaceLeaf | null {
-		const datasetLeafId = header.dataset.leafId ?? header.getAttribute("data-leaf-id");
-		const leaves = this.getAllLeaves();
-		if (datasetLeafId) {
-			const byId = leaves.find((leaf) => String((leaf as WorkspaceLeaf & { id?: string }).id) === datasetLeafId);
-			if (byId) return byId;
-		}
-		const viewType = header.dataset.type ?? header.getAttribute("data-type");
-		const label =
-			header.getAttribute("aria-label") ??
-			header.querySelector<HTMLElement>(".workspace-tab-header-inner-title")?.textContent?.trim();
-		if (!viewType || !label) return null;
-		const matches = leaves.filter((leaf) => {
-			if (leaf.view.getViewType() !== viewType) return false;
-			return leaf.view.getDisplayText() === label;
-		});
-		return matches.length === 1 ? matches[0] : null;
-	}
-
 	private getAllLeaves(): WorkspaceLeaf[] {
 		const leaves: WorkspaceLeaf[] = [];
 		this.app.workspace.iterateAllLeaves((leaf) => {
@@ -263,8 +191,33 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		return leaves;
 	}
 
-	private getMarkdownFileForLeaf(leaf: WorkspaceLeaf): TFile | null {
-		return leaf.view instanceof MarkdownView ? leaf.view.file : null;
+	private patchTabContextMenu(): void {
+		const original = Menu.prototype.showAtMouseEvent;
+		const plugin = this;
+		const wrapped: Menu["showAtMouseEvent"] = function (event, ...args) {
+			const file = plugin.getMarkdownFileForTabHeader(event.target);
+			if (file) plugin.addOpenLocalGraphItem(this, file);
+			return original.call(this, event, ...args);
+		};
+		this.originalShowAtMouseEvent = original;
+		this.wrappedShowAtMouseEvent = wrapped;
+		Menu.prototype.showAtMouseEvent = wrapped;
+	}
+
+	private getMarkdownFileForTabHeader(target: EventTarget | null): TFile | null {
+		if (!(target instanceof Element)) return null;
+		const header = target.closest<HTMLElement>(".workspace-tab-header");
+		if (!header || header.dataset.type !== "markdown") return null;
+		const label = header.getAttribute("aria-label");
+		if (!label) return null;
+		const matches = this.getAllLeaves().filter((leaf) => {
+			if (!(leaf.view instanceof MarkdownView)) return false;
+			return leaf.view.getDisplayText() === label;
+		});
+		if (matches.length === 1) return matches[0].view instanceof MarkdownView ? matches[0].view.file : null;
+		const active = this.app.workspace.activeLeaf;
+		if (active && matches.includes(active) && active.view instanceof MarkdownView) return active.view.file;
+		return null;
 	}
 
 	private addOpenLocalGraphItem(menu: Menu, file: TFile): void {
@@ -350,11 +303,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	}
 
 	private async setViewState(leaf: WorkspaceLeaf, state: Record<string, any>): Promise<void> {
-		const view = leaf.view as typeof leaf.view & { setState?: (state: unknown) => Promise<void> };
-		if (view.setState) {
-			await view.setState(state);
-			return;
-		}
 		await leaf.setViewState({ type: leaf.view.getViewType(), state, active: leaf === this.app.workspace.activeLeaf });
 	}
 
