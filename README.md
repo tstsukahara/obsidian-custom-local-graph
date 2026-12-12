@@ -1,31 +1,34 @@
 # Custom Local Graph
 
-すべてのローカルグラフで表示設定を共有するObsidianプラグインです。
+**English** · Save local graph settings across tabs, open custom local graphs from notes, and sync shared settings from the global graph on demand.
 
-## 機能
+## Features
 
-- ローカルグラフでフィルタや深度などを変更すると、開いているローカルグラフにも反映します。変更した設定は、新しく開くローカルグラフにも適用します。
-- ノートタブ、グローバルグラフのノート、ローカルグラフのノートを右クリックし、「Custom Local Graph を開く」を選べます。グローバルグラフのタブを右クリックした場合は、起点ノートを選んで開きます。
-- グローバルグラフのタブでは、同じメニューから起点ノートを選べます。
-- 設定画面の「今すぐ同期」ボタン、またはコマンドから、グローバルグラフの共通設定をローカルグラフにコピーできます。
-- 設定画面の「タグのグローバルグラフ」にある「開く」ボタンで、タグをノードとして表示するグローバルグラフを新しいタブに開けます。
+- Share filters, depth, display, color groups, and force settings across local graph tabs.
+- Open a note's Custom Local Graph in a new tab from a note tab, a global graph, or another local graph. Right-click a global graph tab to choose a root note.
+- Apply color-group colors to the root note as well as other graph nodes.
+- Copy shared settings from the global graph to all local graphs with the **Sync now** button or the **Sync global graph settings to local graphs** command. Sync is manual and one-way; later local changes stay local.
+- Open a global graph with tags from the plugin settings.
 
-グローバルグラフからの同期は手動で行います。検索、タグ、添付ファイル、未解決リンク、孤立ノート、色グループ、表示、力の設定をコピーします。深度などのローカル専用設定は、ローカルグラフ間で共有します。起点ノート、ズーム、設定パネルの開閉状態はタブごとに管理します。
+## 日本語
 
-旧版でノートごとに保存した設定は、Obsidianの履歴で最後に開いた設定済みのノートから引き継ぎます。履歴に該当するノートがない場合は、保存データの末尾にある設定を使います。
+ローカルグラフの設定をタブ間で共有し、ノートやグラフから起点ノートのカスタムローカルグラフを新しいタブで開くプラグインです。
 
-## コマンド
+### 主な機能
 
-- `Custom Local Graph: アクティブなノートのローカルグラフを新しいタブで開く`
-- `Custom Local Graph: グローバル設定をローカルグラフに同期`
+- フィルタ、深度、表示、色グループ、力の設定を、開いているローカルグラフ間で共有します。
+- ノートタブ、グローバルグラフ、別のローカルグラフでノートを右クリックし、「Custom Local Graph を開く」を選ぶと、新しいタブで開きます。グローバルグラフのタブから開く場合は、起点ノートを選択します。
+- 起点ノードにも、条件に一致した色グループの色を適用します。
+- 設定画面の「今すぐ同期」ボタン、または「グローバル設定をローカルグラフに同期」コマンドから、グローバルグラフの共通設定をローカルグラフへコピーできます。同期は手動かつ一方向です。同期後にローカルで変更した設定はローカルに保持します。
+- 設定画面から、タグをノードとして表示するグローバルグラフを開けます。
 
-## 対応バージョン
+## Compatibility and limitations
 
-Obsidian 1.15.1以降を対象にしています。ローカル動作確認はObsidian 1.15.1（Installer 1.7.5）で行いました。ローカルグラフの設定キーはObsidianの公開仕様ではありません。Obsidianの更新でキーが変わると、設定の保存や同期が動作しなくなる場合があります。
+Custom Local Graph targets Obsidian 1.15.1 and later. The plugin was manually checked on Obsidian 1.15.1 (Installer 1.7.5).
 
-タブの右クリックメニューへの追加は、Obsidianの内部UIである `Menu.showAtMouseEvent` に依存します。Obsidianの更新後にこの処理が変わると、項目が表示されなくなる場合があります。グラフノードのメニューは `file-menu` イベントで追加します。
+Obsidian does not document all graph view state or renderer properties used by this plugin. Tab context menus also depend on Obsidian's internal `Menu.showAtMouseEvent` method. An Obsidian update may change these interfaces and require a plugin update. The plugin uses Obsidian's `file-menu` event for graph node menus.
 
-デスクトップではタブとグラフノードの右クリックメニューを利用できます。モバイルでは右クリックメニューを利用できないため、コマンドと設定画面から操作してください。
+Right-click menus are available on desktop. On mobile, use the command palette and plugin settings.
 
 ## 開発
 
@@ -34,4 +37,4 @@ npm install
 npm run build
 ```
 
-生成された `main.js` と `manifest.json` をVaultの `.obsidian/plugins/custom-local-graph/` に配置して有効化します。
+生成された `main.js` と `manifest.json` を、Vaultの `.obsidian/plugins/custom-local-graph/` に配置してプラグインを有効にします。

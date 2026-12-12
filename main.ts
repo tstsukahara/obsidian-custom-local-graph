@@ -10,11 +10,17 @@ import {
 	TFile,
 	View,
 	WorkspaceLeaf,
+	getLanguage,
 } from "obsidian";
 
 const LOCAL_GRAPH_VIEW = "localgraph";
 const GLOBAL_GRAPH_VIEW = "graph";
-const OPEN_LOCAL_GRAPH_TITLE = "Custom Local Graph を開く";
+
+function uiText(japanese: string, english: string): string {
+	return getLanguage().toLowerCase().startsWith("ja") ? japanese : english;
+}
+
+const OPEN_LOCAL_GRAPH_TITLE = uiText("Custom Local Graph を開く", "Open Custom Local Graph");
 
 // These keys are common to the standard global and local graph views.
 const GLOBAL_SYNC_KEYS = [
@@ -130,7 +136,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 
 		this.addCommand({
 			id: "open-local-graph-for-active-note",
-			name: "アクティブなノートのローカルグラフを新しいタブで開く",
+			name: uiText("アクティブなノートのローカルグラフを新しいタブで開く", "Open the active note's local graph in a new tab"),
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				if (!file || file.extension !== "md") return false;
@@ -141,7 +147,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 
 		this.addCommand({
 			id: "sync-global-graph-settings",
-			name: "グローバル設定をローカルグラフに同期",
+			name: uiText("グローバル設定をローカルグラフに同期", "Sync global graph settings to local graphs"),
 			callback: () => void this.syncGlobalSettings(),
 		});
 
@@ -199,7 +205,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 	async syncGlobalSettings(): Promise<void> {
 		const globalOptions = await this.readGlobalGraphOptions();
 		if (!globalOptions) {
-			new Notice("グローバルグラフの設定を読み込めませんでした。");
+			new Notice(uiText("グローバルグラフの設定を読み込めませんでした。", "Could not read global graph settings."));
 			return;
 		}
 		const options = { ...this.localOptions };
@@ -209,7 +215,10 @@ export default class CustomLocalGraphPlugin extends Plugin {
 		this.localOptions = clone(options);
 		this.scheduleSave();
 		await this.reconcileLocalGraphs();
-		new Notice("グローバルグラフの共通設定をローカルグラフに同期しました。");
+		new Notice(uiText(
+			"グローバルグラフの共通設定をローカルグラフに同期しました。",
+			"Synced shared settings from the global graph to local graphs.",
+		));
 	}
 
 	private loadLocalOptions(raw: unknown): GraphOptions | undefined {
@@ -479,7 +488,7 @@ export default class CustomLocalGraphPlugin extends Plugin {
 class GraphRootPicker extends FuzzySuggestModal<TFile> {
 	constructor(app: App, private readonly openGraph: (file: TFile) => void) {
 		super(app);
-		this.setPlaceholder("ローカルグラフの起点ノートを選択");
+		this.setPlaceholder(uiText("ローカルグラフの起点ノートを選択", "Choose a root note for the local graph"));
 	}
 
 	getItems(): TFile[] {
@@ -504,12 +513,18 @@ class CustomLocalGraphSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		new Setting(containerEl)
-			.setName("グローバルグラフの設定を同期")
-			.setDesc("グローバルグラフの共通設定を、すべてのローカルグラフにコピーします。")
-			.addButton((button) => button.setButtonText("今すぐ同期").onClick(() => void this.plugin.syncGlobalSettings()));
+			.setName(uiText("グローバルグラフの設定を同期", "Sync global graph settings"))
+			.setDesc(uiText(
+				"グローバルグラフの共通設定を、すべてのローカルグラフにコピーします。",
+				"Copy shared settings from the global graph to all local graphs.",
+			))
+			.addButton((button) => button.setButtonText(uiText("今すぐ同期", "Sync now")).onClick(() => void this.plugin.syncGlobalSettings()));
 		new Setting(containerEl)
-			.setName("タグのグローバルグラフ")
-			.setDesc("タグをノードとして表示するグローバルグラフを新しいタブで開きます。")
-			.addButton((button) => button.setButtonText("開く").onClick(() => void this.plugin.openTagGlobalGraph()));
+			.setName(uiText("タグのグローバルグラフ", "Global graph with tags"))
+			.setDesc(uiText(
+				"タグをノードとして表示するグローバルグラフを新しいタブで開きます。",
+				"Open a global graph that displays tags as nodes in a new tab.",
+			))
+			.addButton((button) => button.setButtonText(uiText("開く", "Open")).onClick(() => void this.plugin.openTagGlobalGraph()));
 	}
 }

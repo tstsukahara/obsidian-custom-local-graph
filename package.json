@@ -2,7 +2,7 @@
 	"name": "obsidian-custom-local-graph",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Obsidian plugin for persistent local graph settings.",
+	"description": "Obsidian plugin for sharing local graph settings across tabs.",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
