@@ -2,25 +2,23 @@
 
 ![Custom Local Graph demo: sync global settings, then open a local graph from the global graph](images/custom-local-graph-sync-flow.gif)
 
-**English** · Save local graph settings across tabs, open custom local graphs from notes, and sync shared settings from the global graph on demand.
+**English** · Sync shared settings from the global graph, save local graph settings, and open a local graph from a note in another local graph.
 
 ## Features
 
-- Share filters, depth, display, color groups, and force settings across local graph tabs.
-- Open a note's Custom Local Graph in a new tab from a note tab, a global graph, or another local graph. The new tab is pinned to its root note. Right-click a global graph tab to choose a root note.
-- Apply color-group colors to the root note as well as other graph nodes.
-- Copy shared settings from the global graph to all local graphs with the **Sync now** button or the **Sync global graph settings to local graphs** command. Sync is manual and one-way; later local changes stay local.
+- Sync shared settings from the global graph to local graphs on demand.
+- Automatically save local graph settings and reuse them when reopening a local graph.
+- Right-click a note in a local graph and choose **Open Custom Local Graph** to open that note's local graph in a new tab.
 
 ## 日本語
 
-ローカルグラフの設定をタブ間で共有し、ノートやグラフから起点ノートのカスタムローカルグラフを新しいタブで開くプラグインです。
+グローバルグラフの設定をローカルグラフに同期し、ローカルグラフの設定を保存できます。ローカルグラフ上のノートから、そのノートのローカルグラフを開くこともできます。
 
 ### 主な機能
 
-- フィルタ、深度、表示、色グループ、力の設定を、開いているローカルグラフ間で共有します。
-- ノートタブ、グローバルグラフ、別のローカルグラフでノートを右クリックし、「Custom Local Graph を開く」を選ぶと、新しいタブで開きます。新しいタブはピン留めされ、選んだノートが起点になります。グローバルグラフのタブから開く場合は、起点ノートを選択します。
-- 起点ノードにも、条件に一致した色グループの色を適用します。
-- 設定画面の「今すぐ同期」ボタン、または「グローバル設定をローカルグラフに同期」コマンドから、グローバルグラフの共通設定をローカルグラフへコピーできます。同期は手動かつ一方向です。同期後にローカルで変更した設定はローカルに保持します。
+- グローバルグラフの共通設定を、必要なときにローカルグラフへ同期できます。
+- ローカルグラフの設定は自動で保存され、次に開いたときも引き継がれます。
+- ローカルグラフ上のノートを右クリックし、**Custom Local Graph を開く**を選ぶと、そのノートのローカルグラフが新しいタブで開きます。
 
 ## Compatibility and limitations
 
