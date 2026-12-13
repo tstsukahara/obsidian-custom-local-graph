@@ -4,6 +4,6 @@
 	"version": "0.1.0",
 	"minAppVersion": "1.15.1",
 	"description": "Preserve local graph settings across tabs, open custom graphs from notes, and sync shared settings from the global graph on demand.",
-	"author": "Tsuyoshi Tsukahara",
+	"author": "tstsukahara",
 	"isDesktopOnly": false
 }
