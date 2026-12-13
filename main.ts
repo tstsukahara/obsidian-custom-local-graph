@@ -55,9 +55,6 @@ type LocalGraphView = View & {
 	onOptionsChange?: (...args: unknown[]) => unknown;
 	renderer?: LocalGraphRenderer;
 };
-type GlobalGraphView = View & {
-	dataEngine?: { setOptions?: (options: GraphOptions) => void };
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
@@ -157,20 +154,6 @@ export default class CustomLocalGraphPlugin extends Plugin {
 			this.openingLeaves.delete(leaf);
 		}
 		await this.reconcileLocalGraphs();
-	}
-
-	async openTagGlobalGraph(): Promise<void> {
-		const leaf = this.app.workspace.getLeaf("tab");
-		await leaf.setViewState({ type: GLOBAL_GRAPH_VIEW, active: true });
-
-		// The native global graph reads its options on load and ignores view state.
-		const view = leaf.view as GlobalGraphView;
-		const engine = view.dataEngine;
-		if (typeof engine?.setOptions !== "function") {
-			new Notice(uiText("グローバルグラフのタグ表示を有効にできませんでした。", "Could not enable tags in the global graph."));
-			return;
-		}
-		engine.setOptions({ showTags: true });
 	}
 
 	async syncGlobalSettings(): Promise<void> {
@@ -458,12 +441,5 @@ class CustomLocalGraphSettingTab extends PluginSettingTab {
 				"Copy shared settings from the global graph to all local graphs.",
 			))
 			.addButton((button) => button.setButtonText(uiText("今すぐ同期", "Sync now")).onClick(() => void this.plugin.syncGlobalSettings()));
-		new Setting(containerEl)
-			.setName(uiText("タグのグローバルグラフ", "Global graph with tags"))
-			.setDesc(uiText(
-				"タグをノードとして表示するグローバルグラフを新しいタブで開きます。",
-				"Open a global graph that displays tags as nodes in a new tab.",
-			))
-			.addButton((button) => button.setButtonText(uiText("開く", "Open")).onClick(() => void this.plugin.openTagGlobalGraph()));
 	}
 }
