@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-custom-local-graph",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"private": true,
 	"description": "Obsidian plugin for sharing local graph settings across tabs.",
 	"scripts": {

@@ -1,9 +1,9 @@
 {
 	"id": "custom-local-graph",
 	"name": "Custom Local Graph",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"minAppVersion": "1.15.1",
-	"description": "Preserve local graph settings across tabs, open custom graphs from notes, and sync shared settings from the global graph on demand.",
+	"description": "Sync settings from the global graph, save local graph settings, and open a local graph from a note.",
 	"author": "tstsukahara",
 	"isDesktopOnly": false
 }
